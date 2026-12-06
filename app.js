@@ -66,6 +66,11 @@ app.use(express.static(path.join(__dirname,"/public")));
 //express -session Initialization and using 
 const store=MongoStore.create({
   mongoUrl:dbUrl,
+   collectionName:
+        process.env.NODE_ENV === "production"
+            ? "sessions_production"
+            : "sessions_development",
+
   crypto:{
       secret:process.env.SECRET,
   },
@@ -119,6 +124,8 @@ app.use((err, req, res, next) => {
     return next(err);
   }
   res.status(statusCode).render("error.ejs", { message });
+console.error(err);
+console.error(err.stack);
 });
 /* Server setup */
 const PORT = process.env.PORT || 8080;

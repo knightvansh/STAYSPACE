@@ -2,6 +2,60 @@ const payBtn = document.getElementById('pay-btn');
 const checkInInput = document.getElementById('check-in');
 const checkOutInput = document.getElementById('check-out');
 const bookingError = document.getElementById('booking-error');
+const RAZORPAY_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
+let razorpayScriptPromise;
+
+function loadRazorpayCheckout() {
+    if (window.Razorpay) {
+        return Promise.resolve(window.Razorpay);
+    }
+    if (razorpayScriptPromise) {
+        return razorpayScriptPromise;
+    }
+
+    razorpayScriptPromise = new Promise((resolve, reject) => {
+        const existingScript = document.querySelector(`script[src="${RAZORPAY_SCRIPT_URL}"]`);
+        const script = existingScript || document.createElement('script');
+
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (window.Razorpay) {
+                resolve(window.Razorpay);
+            } else {
+                reject(new Error('Razorpay checkout could not be loaded'));
+            }
+        };
+
+        script.addEventListener('load', finish, { once: true });
+        script.addEventListener('error', () => {
+            if (settled) return;
+            settled = true;
+            razorpayScriptPromise = undefined;
+            reject(new Error('Razorpay checkout could not be loaded'));
+        }, { once: true });
+
+        if (!existingScript) {
+            script.src = RAZORPAY_SCRIPT_URL;
+            script.async = true;
+            document.head.appendChild(script);
+        } else if (existingScript.dataset.loadFailed) {
+            razorpayScriptPromise = undefined;
+            reject(new Error('Razorpay checkout could not be loaded'));
+        }
+
+        window.setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                razorpayScriptPromise = undefined;
+                reject(new Error('Razorpay checkout load timed out'));
+            }
+        }, 15000);
+    });
+
+    return razorpayScriptPromise;
+}
 
 if (payBtn) {
     const today = new Date().toISOString().slice(0, 10);
@@ -90,11 +144,18 @@ if (payBtn) {
                 }
             };
 
+            await loadRazorpayCheckout();
             const checkout = new Razorpay(options);
             checkout.open();
         } catch (error) {
             console.error('Booking request failed:', error);
-            showBookingError('Could not start checkout. Please try again.');
+            const checkoutBlocked = error.message === 'Razorpay checkout could not be loaded'
+                || error.message === 'Razorpay checkout load timed out';
+            showBookingError(
+                checkoutBlocked
+                    ? 'Razorpay checkout could not open. Allow scripts and pop-ups from Razorpay in Brave Shields, then try again.'
+                    : 'Could not start checkout. Please try again.'
+            );
             payBtn.disabled = false;
         }
     });
